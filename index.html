@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+  <!DOCTYPE html>
 
 <html lang="ru">
 
@@ -34,11 +34,7 @@
 
     }
 
-    button, select, input {
-
-      font: inherit;
-
-    }
+    button, input, select { font: inherit; }
 
     #map, #scene {
 
@@ -62,7 +58,7 @@
 
       z-index: 10;
 
-      background: rgba(22, 34, 47, .92);
+      background: rgba(22, 34, 47, .93);
 
       border: 1px solid rgba(220, 235, 248, .23);
 
@@ -84,9 +80,9 @@
 
       right: 12px;
 
-      min-height: 62px;
+      min-height: 60px;
 
-      padding: 11px 14px;
+      padding: 10px 14px;
 
       display: flex;
 
@@ -282,6 +278,30 @@
 
     }
 
+    #mapNote {
+
+      position: fixed;
+
+      z-index: 5;
+
+      left: 14px;
+
+      top: 84px;
+
+      padding: 8px 11px;
+
+      border-radius: 9px;
+
+      background: rgba(20, 32, 45, .84);
+
+      color: #e0eaf3;
+
+      font-size: 10px;
+
+      pointer-events: none;
+
+    }
+
     #loading {
 
       position: fixed;
@@ -303,30 +323,6 @@
     }
 
     #loading.hide { display: none; }
-
-    #mapNote {
-
-      position: fixed;
-
-      z-index: 5;
-
-      left: 14px;
-
-      top: 88px;
-
-      padding: 8px 11px;
-
-      border-radius: 9px;
-
-      background: rgba(20, 32, 45, .84);
-
-      color: #e0eaf3;
-
-      font-size: 10px;
-
-      pointer-events: none;
-
-    }
 
     @media (max-width: 520px) {
 
@@ -396,6 +392,18 @@
 
       <button id="resetButton">Сбросить</button>
 
+      <button id="soundButton">Звук: выкл.</button>
+
+    </div>
+
+    <div class="setting">
+
+      <label for="speedRange">Скорость запуска</label>
+
+      <input id="speedRange" type="range" min="1" max="5" step="1" value="2">
+
+      <strong id="speedValue">2×</strong>
+
     </div>
 
     <div class="setting">
@@ -446,6 +454,10 @@
 
     <button id="zoomOut" aria-label="Отдалить">−</button>
 
+    <button id="viewTop" aria-label="Вид сверху">Верх</button>
+
+    <button id="viewLow" aria-label="Вид снизу">Низ</button>
+
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -456,15 +468,9 @@
 
     const $ = id => document.getElementById(id);
 
-    const mapElement = $("map");
-
-    const canvas = $("scene");
-
-    const status = $("status");
-
     /* ---------------- MAP ---------------- */
 
-    const map = L.map(mapElement, {
+    const map = L.map("map", {
 
       center: [25, 10],
 
@@ -490,11 +496,85 @@
 
     }).addTo(map);
 
+    let flightLine = null;
+
+    let flightMarker = null;
+
+    function showIllustrativeFlightPath() {
+
+      if (flightLine) map.removeLayer(flightLine);
+
+      if (flightMarker) map.removeLayer(flightMarker);
+
+      const center = map.getCenter();
+
+      // Декоративная дуга для игрового интерфейса, не реальная траектория.
+
+      const points = [];
+
+      const endLat = Math.max(-70, Math.min(70, center.lat + 18));
+
+      const endLon = center.lng + 28;
+
+      for (let i = 0; i <= 40; i++) {
+
+        const t = i / 40;
+
+        const lat = center.lat + (endLat - center.lat) * t + Math.sin(t * Math.PI) * 7;
+
+        const lon = center.lng + (endLon - center.lng) * t;
+
+        points.push([lat, lon]);
+
+      }
+
+      flightLine = L.polyline(points, {
+
+        color: "#ff9d38",
+
+        weight: 4,
+
+        opacity: .9,
+
+        dashArray: "9 7"
+
+      }).addTo(map);
+
+      flightMarker = L.circleMarker(points[points.length - 1], {
+
+        radius: 5,
+
+        color: "#fff1bd",
+
+        fillColor: "#ff9d38",
+
+        fillOpacity: 1,
+
+        weight: 2
+
+      }).addTo(map);
+
+      map.fitBounds(flightLine.getBounds(), {
+
+        padding: [35, 35],
+
+        maxZoom: 5,
+
+        animate: true
+
+      });
+
+    }
+
     map.on("zoomend", () => {
 
       $("mapZoom").value = map.getZoom();
 
-      if (mode === "map") status.textContent = `Карта · масштаб ${map.getZoom()}`;
+      if (mode === "map") {
+
+        $("status").textContent = `Карта · масштаб ${map.getZoom()}`;
+
+      }
 
     });
 
@@ -514,7 +594,9 @@
 
     });
 
-    /* ---------------- THREE.JS SCENE ---------------- */
+    /* ---------------- THREE.JS ---------------- */
+
+    const canvas = $("scene");
 
     const renderer = new THREE.WebGLRenderer({
 
@@ -546,33 +628,39 @@
 
     const camera = new THREE.PerspectiveCamera(
 
-      42,
-
-      window.innerWidth / window.innerHeight,
-
-      0.1,
-
-      300
+      42, window.innerWidth / window.innerHeight, .1, 300
 
     );
 
     const cameraTarget = new THREE.Vector3(0, 6, 0);
 
-    let launchZoom = 34;
+    let cameraDistance = 34;
 
-    const minLaunchZoom = 16;
+    let cameraYaw = 0;
 
-    const maxLaunchZoom = 62;
+    let cameraPitch = .12;
+
+    const minDistance = 16;
+
+    const maxDistance = 62;
 
     function updateCamera() {
 
-      camera.position.set(0, 10, launchZoom);
+      const horizontal = cameraDistance * Math.cos(cameraPitch);
+
+      camera.position.set(
+
+        cameraTarget.x + Math.sin(cameraYaw) * horizontal,
+
+        cameraTarget.y + Math.sin(cameraPitch) * cameraDistance,
+
+        cameraTarget.z + Math.cos(cameraYaw) * horizontal
+
+      );
 
       camera.lookAt(cameraTarget);
 
-      $("zoomValue").textContent =
-
-        `${Math.round((34 / launchZoom) * 100)}%`;
+      $("zoomValue").textContent = `${Math.round(34 / cameraDistance * 100)}%`;
 
     }
 
@@ -594,33 +682,27 @@
 
     scene.add(world);
 
-    function material(color, roughness = .8, metalness = 0, extra = {}) {
+    function mat(color, roughness = .8, metalness = 0, extra = {}) {
 
       return new THREE.MeshStandardMaterial({
 
-        color,
-
-        roughness,
-
-        metalness,
-
-        ...extra
+        color, roughness, metalness, ...extra
 
       });
 
     }
 
-    function addBox(parent, size, position, mat) {
+    function box(parent, size, pos, material) {
 
       const mesh = new THREE.Mesh(
 
         new THREE.BoxGeometry(size[0], size[1], size[2]),
 
-        mat
+        material
 
       );
 
-      mesh.position.set(position[0], position[1], position[2]);
+      mesh.position.set(...pos);
 
       mesh.castShadow = true;
 
@@ -632,13 +714,13 @@
 
     }
 
-    /* ---------------- BASE ENVIRONMENT ---------------- */
+    /* ---------------- BASE ---------------- */
 
     const ground = new THREE.Mesh(
 
       new THREE.PlaneGeometry(180, 180),
 
-      material(0xc8d89a)
+      mat(0xc8d89a)
 
     );
 
@@ -648,65 +730,47 @@
 
     world.add(ground);
 
-    const concreteMat = material(0x8e9ba2);
+    const concrete = mat(0x8e9ba2);
 
-    const buildingMat = material(0x697b7d);
+    const building = mat(0x697b7d);
 
-    const roofMat = material(0x424e57);
+    const roof = mat(0x424e57);
 
-    const darkMat = material(0x46525d, .45, .45);
+    const dark = mat(0x46525d, .45, .45);
 
-    addBox(world, [30, .7, 25], [0, -.05, 0], concreteMat);
+    box(world, [30, .7, 25], [0, -.05, 0], concrete);
 
-    addBox(world, [27, .12, 22], [0, .36, 0], material(0x65727b));
+    box(world, [27, .12, 22], [0, .36, 0], mat(0x65727b));
 
-    function addHangar(x, z, width, depth, height) {
+    function hangar(x, z, width, depth, height) {
 
-      addBox(world, [width, height, depth], [x, height / 2, z], buildingMat);
+      box(world, [width, height, depth], [x, height / 2, z], building);
 
-      addBox(world, [width + .35, .35, depth + .35],
+      box(world, [width + .35, .35, depth + .35],
 
-        [x, height + .15, z], roofMat);
+        [x, height + .15, z], roof);
 
-      addBox(world, [width * .48, height * .7, .12],
+      box(world, [width * .48, height * .7, .12],
 
-        [x, height * .37, z + depth / 2 + .08], darkMat);
-
-    }
-
-    addHangar(-17, -10, 8, 7, 4.5);
-
-    addHangar(17, -12, 9, 8, 5);
-
-    addHangar(-17, 12, 7, 6, 4);
-
-    addHangar(17, 13, 7, 6, 4);
-
-    for (const [x, z] of [[-21,-20],[21,-20],[-21,20],[21,20]]) {
-
-      const pole = new THREE.Mesh(
-
-        new THREE.CylinderGeometry(.13, .2, 5, 10),
-
-        darkMat
-
-      );
-
-      pole.position.set(x, 2, z);
-
-      world.add(pole);
-
-      addBox(world, [1.2, .35, 1.2], [x, 4.6, z], roofMat);
+        [x, height * .37, z + depth / 2 + .08], dark);
 
     }
 
-    /* ---------------- LAUNCH PLATFORM ---------------- */
+    hangar(-17, -10, 8, 7, 4.5);
+
+    hangar(17, -12, 9, 8, 5);
+
+    hangar(-17, 12, 7, 6, 4);
+
+    hangar(17, 13, 7, 6, 4);
+
+    /* ---------------- PLATFORM ---------------- */
 
     const platform = new THREE.Mesh(
 
       new THREE.CylinderGeometry(5.2, 5.7, .55, 64),
 
-      material(0x9caab2, .65, .25)
+      mat(0x9caab2, .65, .25)
 
     );
 
@@ -718,7 +782,7 @@
 
       new THREE.CylinderGeometry(4.65, 4.65, .12, 64),
 
-      material(0x7d8b94, .7, .2)
+      mat(0x7d8b94, .7, .2)
 
     );
 
@@ -726,21 +790,21 @@
 
     world.add(platformTop);
 
-    const platformRing = new THREE.Mesh(
+    const ring = new THREE.Mesh(
 
       new THREE.TorusGeometry(4.9, .07, 8, 64),
 
-      material(0xe4b84b, .6, .2)
+      mat(0xe4b84b, .6, .2)
 
     );
 
-    platformRing.rotation.x = Math.PI / 2;
+    ring.rotation.x = Math.PI / 2;
 
-    platformRing.position.set(0, 1.1, -1);
+    ring.position.set(0, 1.1, -1);
 
-    world.add(platformRing);
+    world.add(ring);
 
-    /* ---------------- CLOSED LAUNCH CONTAINER ---------------- */
+    /* ---------------- CONTAINER ---------------- */
 
     const container = new THREE.Group();
 
@@ -748,73 +812,59 @@
 
     world.add(container);
 
-    const containerWidth = 2.7;
+    const cw = 2.7;
 
-    const containerDepth = 2.7;
+    const cd = 2.7;
 
-    const containerHeight = 14.3;
+    const ch = 14.3;
 
     const wall = .18;
 
-    const shellMat = material(0x3c4742, .52, .35);
+    const shell = mat(0x3c4742, .52, .35);
 
-    const panelMat = material(0x4a554f, .62, .25);
+    const panel = mat(0x4a554f, .62, .25);
 
-    const edgeMat = material(0x252d29, .48, .45);
+    const edge = mat(0x252d29, .48, .45);
 
-    const detailMat = material(0x65716a, .55, .35);
+    const detail = mat(0x65716a, .55, .35);
 
-    // Непрозрачные стенки корпуса
+    // Стенки контейнера — непрозрачные, чтобы модель не просвечивала.
 
-    addBox(container, [containerWidth, containerHeight, wall],
+    box(container, [cw, ch, wall], [0, ch / 2, cd / 2], shell);
 
-      [0, containerHeight / 2, containerDepth / 2], shellMat);
+    box(container, [cw, ch, wall], [0, ch / 2, -cd / 2], shell);
 
-    addBox(container, [containerWidth, containerHeight, wall],
+    box(container, [wall, ch, cd], [-cw / 2, ch / 2, 0], shell);
 
-      [0, containerHeight / 2, -containerDepth / 2], shellMat);
+    box(container, [wall, ch, cd], [cw / 2, ch / 2, 0], shell);
 
-    addBox(container, [wall, containerHeight, containerDepth],
+    box(container, [cw - .16, ch - .16, .045],
 
-      [-containerWidth / 2, containerHeight / 2, 0], shellMat);
+      [0, ch / 2, cd / 2 - wall / 2 - .025], panel);
 
-    addBox(container, [wall, containerHeight, containerDepth],
+    box(container, [cw - .16, ch - .16, .045],
 
-      [containerWidth / 2, containerHeight / 2, 0], shellMat);
+      [0, ch / 2, -cd / 2 + wall / 2 + .025], panel);
 
-    // Внутренние панели закрывают стыки
+    box(container, [.045, ch - .16, cd - .16],
 
-    addBox(container, [containerWidth - .16, containerHeight - .16, .045],
+      [-cw / 2 + wall / 2 + .025, ch / 2, 0], panel);
 
-      [0, containerHeight / 2, containerDepth / 2 - wall / 2 - .025], panelMat);
+    box(container, [.045, ch - .16, cd - .16],
 
-    addBox(container, [containerWidth - .16, containerHeight - .16, .045],
+      [cw / 2 - wall / 2 - .025, ch / 2, 0], panel);
 
-      [0, containerHeight / 2, -containerDepth / 2 + wall / 2 + .025], panelMat);
+    for (const x of [-cw / 2, cw / 2]) {
 
-    addBox(container, [.045, containerHeight - .16, containerDepth - .16],
-
-      [-containerWidth / 2 + wall / 2 + .025, containerHeight / 2, 0], panelMat);
-
-    addBox(container, [.045, containerHeight - .16, containerDepth - .16],
-
-      [containerWidth / 2 - wall / 2 - .025, containerHeight / 2, 0], panelMat);
-
-    // Угловые усиления
-
-    for (const x of [-containerWidth / 2, containerWidth / 2]) {
-
-      for (const z of [-containerDepth / 2, containerDepth / 2]) {
+      for (const z of [-cd / 2, cd / 2]) {
 
         const rail = new THREE.Mesh(
 
-          new THREE.BoxGeometry(.16, containerHeight + .08, .16),
-
-          edgeMat
+          new THREE.BoxGeometry(.16, ch + .08, .16), edge
 
         );
 
-        rail.position.set(x, containerHeight / 2, z);
+        rail.position.set(x, ch / 2, z);
 
         container.add(rail);
 
@@ -822,99 +872,59 @@
 
     }
 
-    // Наружные рёбра
-
     for (const y of [2.4, 5.2, 8, 10.8, 13.6]) {
 
-      addBox(container, [containerWidth + .08, .08, .08],
+      box(container, [cw + .08, .08, .08], [0, y, cd / 2 + .04], detail);
 
-        [0, y, containerDepth / 2 + .04], detailMat);
+      box(container, [cw + .08, .08, .08], [0, y, -cd / 2 - .04], detail);
 
-      addBox(container, [containerWidth + .08, .08, .08],
+      box(container, [.08, .08, cd + .08], [-cw / 2 - .04, y, 0], detail);
 
-        [0, y, -containerDepth / 2 - .04], detailMat);
-
-      addBox(container, [.08, .08, containerDepth + .08],
-
-        [-containerWidth / 2 - .04, y, 0], detailMat);
-
-      addBox(container, [.08, .08, containerDepth + .08],
-
-        [containerWidth / 2 + .04, y, 0], detailMat);
+      box(container, [.08, .08, cd + .08], [cw / 2 + .04, y, 0], detail);
 
     }
 
-    // Верхний обод
+    /* ---------------- LIDS ---------------- */
 
-    addBox(container, [containerWidth + .22, .22, .22],
+    const leftPivot = new THREE.Group();
 
-      [0, containerHeight - .04, containerDepth / 2], edgeMat);
+    const rightPivot = new THREE.Group();
 
-    addBox(container, [containerWidth + .22, .22, .22],
+    leftPivot.position.set(-cw / 2, ch, 0);
 
-      [0, containerHeight - .04, -containerDepth / 2], edgeMat);
+    rightPivot.position.set(cw / 2, ch, 0);
 
-    addBox(container, [.22, .22, containerDepth + .22],
+    container.add(leftPivot, rightPivot);
 
-      [-containerWidth / 2, containerHeight - .04, 0], edgeMat);
-
-    addBox(container, [.22, .22, containerDepth + .22],
-
-      [containerWidth / 2, containerHeight - .04, 0], edgeMat);
-
-    /* ---------------- OUTWARD-OPENING LIDS ---------------- */
-
-    const lidLeftPivot = new THREE.Group();
-
-    const lidRightPivot = new THREE.Group();
-
-    lidLeftPivot.position.set(-containerWidth / 2, containerHeight, 0);
-
-    lidRightPivot.position.set(containerWidth / 2, containerHeight, 0);
-
-    container.add(lidLeftPivot, lidRightPivot);
-
-    const lidWidth = containerWidth / 2;
+    const lidWidth = cw / 2;
 
     const lidThickness = .24;
 
-    const lidLeft = new THREE.Mesh(
+    const leftLid = new THREE.Mesh(
 
-      new THREE.BoxGeometry(lidWidth, lidThickness, containerDepth + .2),
-
-      shellMat
+      new THREE.BoxGeometry(lidWidth, lidThickness, cd + .2), shell
 
     );
 
-    lidLeft.position.set(lidWidth / 2, 0, 0);
+    leftLid.position.set(lidWidth / 2, 0, 0);
 
-    lidLeft.castShadow = true;
+    leftLid.castShadow = true;
 
-    lidLeftPivot.add(lidLeft);
+    leftPivot.add(leftLid);
 
-    const lidRight = new THREE.Mesh(
+    const rightLid = new THREE.Mesh(
 
-      new THREE.BoxGeometry(lidWidth, lidThickness, containerDepth + .2),
-
-      shellMat
+      new THREE.BoxGeometry(lidWidth, lidThickness, cd + .2), shell
 
     );
 
-    lidRight.position.set(-lidWidth / 2, 0, 0);
+    rightLid.position.set(-lidWidth / 2, 0, 0);
 
-    lidRight.castShadow = true;
+    rightLid.castShadow = true;
 
-    lidRightPivot.add(lidRight);
+    rightPivot.add(rightLid);
 
-    addBox(lidLeft, [lidWidth - .12, .06, containerDepth - .18],
-
-      [0, lidThickness / 2 + .035, 0], panelMat);
-
-    addBox(lidRight, [lidWidth - .12, .06, containerDepth - .18],
-
-      [0, lidThickness / 2 + .035, 0], panelMat);
-
-    /* ---------------- FP-7 DISPLAY MODEL ---------------- */
+    /* ---------------- FP-7 MODEL ---------------- */
 
     const rocket = new THREE.Group();
 
@@ -922,19 +932,17 @@
 
     world.add(rocket);
 
-    const bodyMat = material(0x343b36, .42, .3);
+    const bodyMat = mat(0x343b36, .42, .3);
 
-    const noseMat = material(0x454c46, .34, .36);
+    const noseMat = mat(0x454c46, .34, .36);
 
-    const seamMat = material(0x242a26, .48, .45);
+    const seamMat = mat(0x242a26, .48, .45);
 
-    const finMat = material(0x303832, .55, .3);
+    const finMat = mat(0x303832, .55, .3);
 
     const body = new THREE.Mesh(
 
-      new THREE.CylinderGeometry(.56, .61, 9.3, 40),
-
-      bodyMat
+      new THREE.CylinderGeometry(.56, .61, 9.3, 40), bodyMat
 
     );
 
@@ -944,9 +952,7 @@
 
     const nose = new THREE.Mesh(
 
-      new THREE.ConeGeometry(.56, 2.15, 40),
-
-      noseMat
+      new THREE.ConeGeometry(.56, 2.15, 40), noseMat
 
     );
 
@@ -958,9 +964,7 @@
 
       const band = new THREE.Mesh(
 
-        new THREE.CylinderGeometry(.575, .575, .065, 40),
-
-        seamMat
+        new THREE.CylinderGeometry(.575, .575, .065, 40), seamMat
 
       );
 
@@ -970,7 +974,7 @@
 
     }
 
-    // Небольшие нижние крылья
+    // Компактные нижние декоративные крылья.
 
     for (let i = 0; i < 4; i++) {
 
@@ -1018,8 +1022,6 @@
 
     }
 
-    // Надпись FP-7 на корпусе
-
     const textCanvas = document.createElement("canvas");
 
     textCanvas.width = 512;
@@ -1064,7 +1066,7 @@
 
     rocket.add(label);
 
-    /* ---------------- EXHAUST AND SMOKE ---------------- */
+    /* ---------------- FIRE ---------------- */
 
     const exhaust = new THREE.Group();
 
@@ -1072,11 +1074,11 @@
 
     rocket.add(exhaust);
 
-    function makeFlame(radius, height, color, opacity, y) {
+    function flame(radius, height, color, opacity, y) {
 
       const mesh = new THREE.Mesh(
 
-        new THREE.ConeGeometry(radius, height, 24),
+        new THREE.ConeGeometry(radius, height, 28),
 
         new THREE.MeshBasicMaterial({
 
@@ -1104,11 +1106,11 @@
 
     }
 
-    const flameOuter = makeFlame(1.05, 4.2, 0xff4b17, .36, -2);
+    const flameOuter = flame(1.05, 4.2, 0xff4b17, .36, -2);
 
-    const flameMiddle = makeFlame(.72, 3.5, 0xff941f, .58, -1.65);
+    const flameMiddle = flame(.72, 3.5, 0xff941f, .58, -1.65);
 
-    const flameInner = makeFlame(.38, 2.6, 0xffdf8a, .85, -1.25);
+    const flameInner = flame(.38, 2.6, 0xffdf8a, .85, -1.25);
 
     exhaust.visible = false;
 
@@ -1118,9 +1120,11 @@
 
     rocket.add(exhaustLight);
 
+    /* ---------------- SMOKE ---------------- */
+
     const smokeParticles = [];
 
-    const smokeGeometry = new THREE.SphereGeometry(1, 8, 7);
+    const smokeGeometry = new THREE.SphereGeometry(1, 9, 8);
 
     const smokeMaterial = new THREE.MeshBasicMaterial({
 
@@ -1128,13 +1132,13 @@
 
       transparent: true,
 
-      opacity: .22,
+      opacity: .25,
 
       depthWrite: false
 
     });
 
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 140; i++) {
 
       const mesh = new THREE.Mesh(smokeGeometry, smokeMaterial);
 
@@ -1150,7 +1154,7 @@
 
         age: 0,
 
-        life: 5,
+        life: 4 + Math.random() * 3,
 
         velocity: new THREE.Vector3()
 
@@ -1168,21 +1172,21 @@
 
       particle.age = 0;
 
-      particle.life = 3.5 + Math.random() * 3;
+      particle.life = 4 + Math.random() * 3;
 
       particle.mesh.visible = true;
 
       particle.mesh.position.set(
 
-        (Math.random() - .5) * 1.8,
+        (Math.random() - .5) * 1.4,
 
-        1.1 + Math.random() * .4,
+        rocket.position.y + .2,
 
-        -1 + (Math.random() - .5) * 1.8
+        -1 + (Math.random() - .5) * 1.4
 
       );
 
-      particle.mesh.scale.setScalar(.3 + Math.random() * .4);
+      particle.mesh.scale.setScalar(.3 + Math.random() * .45);
 
       particle.velocity.set(
 
@@ -1196,7 +1200,153 @@
 
     }
 
-    /* ---------------- MODE AND LAUNCH CONTROL ---------------- */
+    /* ---------------- SOUND ---------------- */
+
+    let audioContext = null;
+
+    let soundEnabled = false;
+
+    let engineOscillator = null;
+
+    let engineGain = null;
+
+    let engineFilter = null;
+
+    let noiseSource = null;
+
+    let noiseGain = null;
+
+    function startSound() {
+
+      if (!soundEnabled) return;
+
+      if (!audioContext) {
+
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+
+        if (!AudioContextClass) {
+
+          $("soundButton").textContent = "Звук недоступен";
+
+          return;
+
+        }
+
+        audioContext = new AudioContextClass();
+
+        engineOscillator = audioContext.createOscillator();
+
+        engineGain = audioContext.createGain();
+
+        engineFilter = audioContext.createBiquadFilter();
+
+        engineOscillator.type = "sawtooth";
+
+        engineOscillator.frequency.value = 42;
+
+        engineFilter.type = "lowpass";
+
+        engineFilter.frequency.value = 180;
+
+        engineGain.gain.value = 0;
+
+        engineOscillator.connect(engineFilter);
+
+        engineFilter.connect(engineGain);
+
+        engineGain.connect(audioContext.destination);
+
+        engineOscillator.start();
+
+        const bufferSize = audioContext.sampleRate * 2;
+
+        const buffer = audioContext.createBuffer(1, bufferSize, audioContext.sampleRate);
+
+        const data = buffer.getChannelData(0);
+
+        for (let i = 0; i < bufferSize; i++) {
+
+          data[i] = Math.random() * 2 - 1;
+
+        }
+
+        noiseSource = audioContext.createBufferSource();
+
+        noiseSource.buffer = buffer;
+
+        noiseSource.loop = true;
+
+        noiseGain = audioContext.createGain();
+
+        noiseGain.gain.value = 0;
+
+        const noiseFilter = audioContext.createBiquadFilter();
+
+        noiseFilter.type = "lowpass";
+
+        noiseFilter.frequency.value = 500;
+
+        noiseSource.connect(noiseFilter);
+
+        noiseFilter.connect(noiseGain);
+
+        noiseGain.connect(audioContext.destination);
+
+        noiseSource.start();
+
+      }
+
+      audioContext.resume();
+
+    }
+
+    function setEngineSound(intensity) {
+
+      if (!soundEnabled || !audioContext || !engineGain) return;
+
+      const now = audioContext.currentTime;
+
+      engineGain.gain.setTargetAtTime(intensity * .055, now, .12);
+
+      noiseGain.gain.setTargetAtTime(intensity * .045, now, .16);
+
+      engineOscillator.frequency.setTargetAtTime(38 + intensity * 22, now, .15);
+
+    }
+
+    function stopEngineSound() {
+
+      if (!audioContext || !engineGain) return;
+
+      const now = audioContext.currentTime;
+
+      engineGain.gain.setTargetAtTime(0, now, .2);
+
+      noiseGain.gain.setTargetAtTime(0, now, .2);
+
+    }
+
+    $("soundButton").addEventListener("click", async () => {
+
+      soundEnabled = !soundEnabled;
+
+      $("soundButton").textContent = soundEnabled ? "Звук: вкл." : "Звук: выкл.";
+
+      if (soundEnabled) {
+
+        startSound();
+
+        if (audioContext) await audioContext.resume();
+
+      } else {
+
+        stopEngineSound();
+
+      }
+
+    });
+
+    /* ---------------- MODE / LAUNCH ---------------- */
 
     let mode = "map";
 
@@ -1206,21 +1356,13 @@
 
     let rise = 0;
 
-    let rotationY = 0;
-
-    let rotationX = 0;
-
-    let dragging = false;
-
-    let lastX = 0;
-
-    let lastY = 0;
+    let smokeStarted = false;
 
     function setMode(nextMode) {
 
       mode = nextMode;
 
-      mapElement.style.display = mode === "map" ? "block" : "none";
+      $("map").style.display = mode === "map" ? "block" : "none";
 
       $("mapNote").style.display = mode === "map" ? "block" : "none";
 
@@ -1240,7 +1382,7 @@
 
       $("citySelect").disabled = mode !== "map";
 
-      status.textContent = mode === "map" ? "Карта мира" : "3D-площадка";
+      $("status").textContent = mode === "map" ? "Карта мира" : "3D-площадка";
 
       if (mode === "map") map.invalidateSize();
 
@@ -1262,11 +1404,13 @@
 
       rise = 0;
 
+      smokeStarted = false;
+
       $("launchButton").disabled = true;
 
-      $("launchButton").textContent = "Открытие крышки…";
+      $("launchButton").textContent = "Открытие крышек…";
 
-      status.textContent = "Створки открываются";
+      $("status").textContent = "Крышки открываются";
 
     });
 
@@ -1278,69 +1422,109 @@
 
       rise = 0;
 
+      smokeStarted = false;
+
       rocket.visible = true;
 
       rocket.position.y = .45;
 
-      lidLeftPivot.rotation.set(0, 0, 0);
+      leftPivot.rotation.set(0, 0, 0);
 
-      lidRightPivot.rotation.set(0, 0, 0);
+      rightPivot.rotation.set(0, 0, 0);
 
       exhaust.visible = false;
 
       exhaustLight.intensity = 0;
 
-      smokeParticles.forEach(particle => {
+      stopEngineSound();
 
-        particle.active = false;
+      smokeParticles.forEach(p => {
 
-        particle.mesh.visible = false;
+        p.active = false;
+
+        p.mesh.visible = false;
 
       });
+
+      if (flightLine) map.removeLayer(flightLine);
+
+      if (flightMarker) map.removeLayer(flightMarker);
+
+      flightLine = null;
+
+      flightMarker = null;
 
       $("launchButton").disabled = mode !== "launch";
 
       $("launchButton").textContent = "Запуск";
 
-      status.textContent = mode === "map" ? "Карта мира" : "3D-площадка";
+      $("status").textContent = mode === "map" ? "Карта мира" : "3D-площадка";
 
     }
 
     $("resetButton").addEventListener("click", resetScene);
 
-    /* ---------------- 3D ZOOM ---------------- */
+    /* ---------------- SPEED ---------------- */
 
-    function setLaunchZoom(value) {
+    function launchSpeed() {
 
-      launchZoom = Math.max(minLaunchZoom, Math.min(maxLaunchZoom, value));
+      return Number($("speedRange").value);
+
+    }
+
+    $("speedRange").addEventListener("input", () => {
+
+      $("speedValue").textContent = `${launchSpeed()}×`;
+
+    });
+
+    /* ---------------- CAMERA CONTROLS ---------------- */
+
+    function setDistance(value) {
+
+      cameraDistance = Math.max(minDistance, Math.min(maxDistance, value));
 
       updateCamera();
 
     }
 
-    $("zoomIn").addEventListener("click", () => {
+    $("zoomIn").addEventListener("click", () => setDistance(cameraDistance - 4));
 
-      setLaunchZoom(launchZoom - 4);
+    $("zoomOut").addEventListener("click", () => setDistance(cameraDistance + 4));
+
+    $("viewTop").addEventListener("click", () => {
+
+      cameraPitch = 1.15;
+
+      cameraYaw = 0;
+
+      updateCamera();
 
     });
 
-    $("zoomOut").addEventListener("click", () => {
+    $("viewLow").addEventListener("click", () => {
 
-      setLaunchZoom(launchZoom + 4);
+      cameraPitch = -0.22;
+
+      cameraYaw = 0;
+
+      updateCamera();
 
     });
-
-    // Колёсико мыши
 
     canvas.addEventListener("wheel", event => {
 
       event.preventDefault();
 
-      setLaunchZoom(launchZoom + (event.deltaY > 0 ? 3 : -3));
+      setDistance(cameraDistance + (event.deltaY > 0 ? 3 : -3));
 
     }, { passive: false });
 
-    // Перетаскивание сцены
+    let dragging = false;
+
+    let lastX = 0;
+
+    let lastY = 0;
 
     canvas.addEventListener("pointerdown", event => {
 
@@ -1358,15 +1542,17 @@
 
       if (!dragging) return;
 
-      rotationY += (event.clientX - lastX) * .004;
+      cameraYaw -= (event.clientX - lastX) * .005;
 
-      rotationX += (event.clientY - lastY) * .002;
+      cameraPitch += (event.clientY - lastY) * .004;
 
-      rotationX = Math.max(-.25, Math.min(.25, rotationX));
+      cameraPitch = Math.max(-.35, Math.min(1.35, cameraPitch));
 
       lastX = event.clientX;
 
       lastY = event.clientY;
+
+      updateCamera();
 
     });
 
@@ -1376,17 +1562,17 @@
 
     });
 
-    // Приближение и отдаление двумя пальцами на телефоне
+    let pinchStart = null;
 
-    let previousPinchDistance = null;
+    function pinchDistance(touches) {
 
-    function getPinchDistance(touches) {
+      return Math.hypot(
 
-      const dx = touches[0].clientX - touches[1].clientX;
+        touches[0].clientX - touches[1].clientX,
 
-      const dy = touches[0].clientY - touches[1].clientY;
+        touches[0].clientY - touches[1].clientY
 
-      return Math.hypot(dx, dy);
+      );
 
     }
 
@@ -1394,7 +1580,7 @@
 
       if (event.touches.length === 2) {
 
-        previousPinchDistance = getPinchDistance(event.touches);
+        pinchStart = pinchDistance(event.touches);
 
       }
 
@@ -1402,27 +1588,21 @@
 
     canvas.addEventListener("touchmove", event => {
 
-      if (event.touches.length !== 2 || previousPinchDistance === null) return;
+      if (event.touches.length !== 2 || pinchStart === null) return;
 
       event.preventDefault();
 
-      const currentDistance = getPinchDistance(event.touches);
+      const current = pinchDistance(event.touches);
 
-      const difference = currentDistance - previousPinchDistance;
+      setDistance(cameraDistance - (current - pinchStart) * .035);
 
-      setLaunchZoom(launchZoom - difference * .035);
-
-      previousPinchDistance = currentDistance;
+      pinchStart = current;
 
     }, { passive: false });
 
     ["touchend", "touchcancel"].forEach(type => {
 
-      canvas.addEventListener(type, () => {
-
-        previousPinchDistance = null;
-
-      });
+      canvas.addEventListener(type, () => pinchStart = null);
 
     });
 
@@ -1438,107 +1618,129 @@
 
       const time = clock.elapsedTime;
 
-      if (mode !== "launch") return;
+      const speed = launchSpeed();
 
-      world.rotation.y = rotationY;
+      if (mode === "launch") {
 
-      world.rotation.x = rotationX;
+        if (launchState === "opening") {
 
-      if (launchState === "opening") {
+          launchTime += dt * speed;
 
-        launchTime += dt;
+          // Плавное открытие створок наружу с мягким замедлением.
 
-        const t = Math.min(launchTime / 1.35, 1);
+          const t = Math.min(launchTime / 1.7, 1);
 
-        const eased = 1 - Math.pow(1 - t, 3);
+          const eased = t * t * (3 - 2 * t);
 
-        // Створки открываются наружу
+          leftPivot.rotation.z = eased * 1.72;
 
-        lidLeftPivot.rotation.z = eased * 1.9;
+          rightPivot.rotation.z = -eased * 1.72;
 
-        lidRightPivot.rotation.z = -eased * 1.9;
+          leftPivot.rotation.x = -eased * .12;
 
-        lidLeftPivot.rotation.x = -eased * .16;
+          rightPivot.rotation.x = eased * .12;
 
-        lidRightPivot.rotation.x = eased * .16;
+          if (t >= 1) {
 
-        if (launchTime >= 1.35) {
+            launchState = "pause";
 
-          launchState = "pause";
+            launchTime = 0;
 
-          launchTime = 0;
+            $("launchButton").textContent = "Контейнер открыт";
 
-          $("launchButton").textContent = "Контейнер открыт";
+            $("status").textContent = "Контейнер открыт";
 
-          status.textContent = "Контейнер открыт";
-
-        }
-
-      }
-
-      else if (launchState === "pause") {
-
-        launchTime += dt;
-
-        if (launchTime >= .55) {
-
-          launchState = "launching";
-
-          launchTime = 0;
-
-          exhaust.visible = true;
-
-          $("launchButton").textContent = "Ракета поднимается…";
-
-          status.textContent = "Визуальная сцена";
+          }
 
         }
 
-      }
+        else if (launchState === "pause") {
 
-      else if (launchState === "launching") {
+          launchTime += dt * speed;
 
-        launchTime += dt;
+          if (launchTime >= .5) {
 
-        flameOuter.scale.y = 1 + Math.sin(time * 23) * .08;
+            launchState = "launching";
 
-        flameMiddle.scale.y = 1 + Math.sin(time * 31) * .07;
+            launchTime = 0;
 
-        flameInner.scale.y = 1 + Math.sin(time * 37) * .06;
+            exhaust.visible = true;
 
-        exhaustLight.intensity = 3 + Math.random() * 2;
+            $("launchButton").textContent = "Ракета поднимается…";
 
-        if (launchTime < .8) {
+            $("status").textContent = "Визуальная сцена";
 
-          if (Math.random() < .9) spawnSmoke();
+            setEngineSound(1);
 
-        } else {
+          }
 
-          rise += dt * 3.2;
+        }
 
-          rocket.position.y = .45 + rise;
+        else if (launchState === "launching") {
 
-          if (Math.random() < .5) spawnSmoke();
+          launchTime += dt * speed;
 
-          if (rise > 17) {
+          flameOuter.scale.y = 1 + Math.sin(time * 23) * .08;
 
-            launchState = "done";
+          flameMiddle.scale.y = 1 + Math.sin(time * 31) * .07;
 
-            rocket.visible = false;
+          flameInner.scale.y = 1 + Math.sin(time * 37) * .06;
 
-            exhaust.visible = false;
+          exhaustLight.intensity = 3 + Math.random() * 2;
 
-            exhaustLight.intensity = 0;
+          setEngineSound(1 + Math.min(rise / 10, 1));
 
-            $("launchButton").textContent = "Завершено";
+          // Сначала ракета выходит из контейнера.
 
-            status.textContent = "Сцена завершена — нажми «Сбросить»";
+          if (launchTime < .8) {
+
+            rocket.position.y = .45 + launchTime * 1.4;
+
+          } else {
+
+            // Дым появляется только после полного выхода из контейнера.
+
+            if (!smokeStarted) {
+
+              smokeStarted = true;
+
+              $("status").textContent = "Ракета вышла из контейнера";
+
+              showIllustrativeFlightPath();
+
+            }
+
+            rise += dt * 3.2 * speed;
+
+            rocket.position.y = .45 + 1.12 + rise;
+
+            if (Math.random() < .9) spawnSmoke();
+
+            if (rise > 17) {
+
+              launchState = "done";
+
+              rocket.visible = false;
+
+              exhaust.visible = false;
+
+              exhaustLight.intensity = 0;
+
+              stopEngineSound();
+
+              $("launchButton").textContent = "Завершено";
+
+              $("status").textContent = "Сцена завершена — нажми «Сбросить»";
+
+            }
 
           }
 
         }
 
       }
+
+      // Частицы продолжают двигаться и после переключения режима.
 
       for (const particle of smokeParticles) {
 
@@ -1558,13 +1760,13 @@
 
         particle.mesh.position.addScaledVector(particle.velocity, dt);
 
-        particle.mesh.scale.multiplyScalar(1 + dt * .25);
+        particle.mesh.scale.multiplyScalar(1 + dt * .22);
 
-        particle.mesh.material.opacity = .22 * (1 - particle.age / particle.life);
+        particle.mesh.material.opacity = .25 * (1 - particle.age / particle.life);
 
       }
 
-      renderer.render(scene, camera);
+      if (mode === "launch") renderer.render(scene, camera);
 
     }
 

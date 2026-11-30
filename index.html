@@ -129,32 +129,83 @@
     }
 
     function launch() {
+  if (flying) return;
 
-      if (launched) return;
+  resetGame();
 
-      launched = true;
+  const angle =
+    Number(angleInput.value) * Math.PI / 180;
 
-      let velocity = 0;
+  const speed = Number(speedInput.value);
 
-      const timer = setInterval(() => {
+  velocityX = Math.cos(angle) * speed;
+  velocityY = Math.sin(angle) * speed;
 
-        rocketY -= 3;
+  flying = true;
+  launchButton.disabled = true;
 
-        rocketX += 2;
+  status.textContent = "Ракета в полёте!";
 
-        velocity++;
+  let previousTime = 0;
 
-        draw();
+  function animate(time) {
+    if (!flying) return;
 
-        if (rocketY < 50 || rocketX > 650) {
+    if (previousTime === 0) {
+      previousTime = time;
+    }
 
-          clearInterval(timer);
+    const delta = Math.min(
+      (time - previousTime) / 16.67,
+      2
+    );
 
-          launched = false;
+    previousTime = time;
 
-        }
+    velocityY -= 0.12 * delta;
 
-      }, 30);
+    rocketX += velocityX * 0.06 * delta;
+    rocketY -= velocityY * 0.06 * delta;
+
+    trail.push({
+      x: rocketX,
+      y: rocketY
+    });
+
+    if (trail.length > 150) {
+      trail.shift();
+    }
+
+    draw();
+
+    if (rocketY >= groundY - 15) {
+      rocketY = groundY - 15;
+      flying = false;
+
+      launchButton.disabled = false;
+      status.textContent = "Полёт завершён!";
+
+      draw();
+      return;
+    }
+
+    if (
+      rocketX > canvas.width - 30 ||
+      rocketY < 10
+    ) {
+      flying = false;
+
+      launchButton.disabled = false;
+      status.textContent = "Ракета вышла за пределы поля.";
+
+      draw();
+      return;
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  requestAnimationFrame(animate);
 
     }
 

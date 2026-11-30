@@ -10,13 +10,31 @@
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <title>Rocket Game</title>
+  <title>World Explorer</title>
+
+  <!-- Leaflet: интерактивная карта -->
+
+  <link
+
+    rel="stylesheet"
+
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+
+  >
 
   <style>
+
+    * {
+
+      box-sizing: border-box;
+
+    }
 
     body {
 
       margin: 0;
+
+      padding: 16px;
 
       background: #101522;
 
@@ -24,35 +42,95 @@
 
       font-family: Arial, sans-serif;
 
+    }
+
+    h1 {
+
       text-align: center;
+
+      margin: 8px 0;
+
+      font-size: 26px;
 
     }
 
-    canvas {
+    .subtitle {
 
-      display: block;
+      text-align: center;
+
+      color: #aab8cf;
+
+      margin-bottom: 18px;
+
+    }
+
+    .game {
+
+      max-width: 900px;
+
+      margin: auto;
+
+    }
+
+    #map {
 
       width: 100%;
 
-      max-width: 700px;
+      height: 55vh;
 
-      height: 400px;
+      min-height: 320px;
 
-      margin: 20px auto;
-
-      background: #18243a;
+      max-height: 600px;
 
       border: 2px solid #334466;
 
       border-radius: 12px;
 
+      overflow: hidden;
+
+    }
+
+    .panel {
+
+      margin-top: 16px;
+
+      padding: 18px;
+
+      background: #1c2638;
+
+      border-radius: 12px;
+
+    }
+
+    .control {
+
+      margin-bottom: 18px;
+
+    }
+
+    label {
+
+      display: block;
+
+      margin-bottom: 10px;
+
+      font-weight: bold;
+
+    }
+
+    input[type="range"] {
+
+      width: 100%;
+
+      accent-color: #3b82f6;
+
     }
 
     button {
 
-      padding: 14px 28px;
+      padding: 13px 20px;
 
-      font-size: 18px;
+      margin: 4px;
 
       border: none;
 
@@ -62,6 +140,38 @@
 
       color: white;
 
+      font-size: 16px;
+
+      font-weight: bold;
+
+    }
+
+    button:disabled {
+
+      opacity: 0.5;
+
+    }
+
+    .secondary {
+
+      background: #475569;
+
+    }
+
+    #status {
+
+      color: #a5c8ff;
+
+      line-height: 1.5;
+
+      margin-top: 14px;
+
+    }
+
+    .leaflet-container {
+
+      background: #dbeafe;
+
     }
 
   </style>
@@ -70,146 +180,419 @@
 
 <body>
 
-  <h1>🚀 Rocket Game</h1>
+  <div class="game">
 
-  <p>Первая версия моей игры</p>
+    <h1>🌍 World Explorer</h1>
 
-  <canvas id="game" width="700" height="400"></canvas>
+    <p class="subtitle">
 
-  <button onclick="launch()">Запустить ракету</button>
+      Исследуй мир и выбирай маршрут
+
+    </p>
+
+    <div id="map"></div>
+
+    <div class="panel">
+
+      <div class="control">
+
+        <label for="speed">
+
+          Скорость исследователя:
+
+          <span id="speedValue">5</span>
+
+        </label>
+
+        <input
+
+          id="speed"
+
+          type="range"
+
+          min="1"
+
+          max="10"
+
+          value="5"
+
+        >
+
+      </div>
+
+      <button id="startButton">
+
+        Начать путешествие
+
+      </button>
+
+      <button id="resetButton" class="secondary">
+
+        Сбросить
+
+      </button>
+
+      <p id="status">
+
+        Нажми на карту, чтобы выбрать место назначения.
+
+      </p>
+
+    </div>
+
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
   <script>
 
-    const canvas = document.getElementById("game");
+    // Создаём карту мира
 
-    const ctx = canvas.getContext("2d");
+    const map = L.map("map", {
 
-    let rocketX = 60;
+      worldCopyJump: true
 
-    let rocketY = 340;
+    }).setView([20, 0], 2);
 
-    let launched = false;
+    // Карта OpenStreetMap
 
-    function draw() {
+    L.tileLayer(
 
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
 
-      // Земля
+      {
 
-      ctx.fillStyle = "#263b2b";
+        attribution:
 
-      ctx.fillRect(0, 350, 700, 50);
+          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
 
-      // Ракета
+        maxZoom: 19
 
-      ctx.save();
+      }
 
-      ctx.translate(rocketX, rocketY);
+    ).addTo(map);
 
-      ctx.rotate(-Math.PI / 4);
+    // Элементы интерфейса
 
-      ctx.fillStyle = "#e5e7eb";
+    const speedInput = document.getElementById("speed");
 
-      ctx.fillRect(-8, -20, 16, 40);
+    const speedValue = document.getElementById("speedValue");
 
-      ctx.fillStyle = "#ef4444";
+    const startButton = document.getElementById("startButton");
 
-      ctx.beginPath();
+    const resetButton = document.getElementById("resetButton");
 
-      ctx.moveTo(-8, 15);
+    const status = document.getElementById("status");
 
-      ctx.lineTo(0, 35);
+    // Начальная точка — Брюссель
 
-      ctx.lineTo(8, 15);
+    const startPosition = L.latLng(50.85, 4.35);
 
-      ctx.fill();
+    let currentPosition = startPosition;
 
-      ctx.restore();
+    let destination = null;
+
+    let explorerMarker = null;
+
+    let destinationMarker = null;
+
+    let routeLine = null;
+
+    let animationId = null;
+
+    let animationStart = null;
+
+    let animationDuration = 10000;
+
+    let isMoving = false;
+
+    // Маркер исследователя
+
+    function createExplorerMarker(position) {
+
+      return L.circleMarker(position, {
+
+        radius: 9,
+
+        color: "#ffffff",
+
+        weight: 3,
+
+        fillColor: "#3b82f6",
+
+        fillOpacity: 1
+
+      }).addTo(map);
 
     }
 
-    function launch() {
-  if (flying) return;
+    explorerMarker = createExplorerMarker(startPosition);
 
-  resetGame();
+    explorerMarker.bindPopup("Исследователь");
 
-  const angle =
-    Number(angleInput.value) * Math.PI / 180;
+    // Формат координат
 
-  const speed = Number(speedInput.value);
+    function formatCoordinates(position) {
 
-  velocityX = Math.cos(angle) * speed;
-  velocityY = Math.sin(angle) * speed;
+      return (
 
-  flying = true;
-  launchButton.disabled = true;
+        position.lat.toFixed(3) +
 
-  status.textContent = "Ракета в полёте!";
+        ", " +
 
-  let previousTime = 0;
+        position.lng.toFixed(3)
 
-  function animate(time) {
-    if (!flying) return;
+      );
 
-    if (previousTime === 0) {
-      previousTime = time;
     }
 
-    const delta = Math.min(
-      (time - previousTime) / 16.67,
-      2
-    );
+    // Выбор места на карте
 
-    previousTime = time;
+    map.on("click", function(event) {
 
-    velocityY -= 0.12 * delta;
+      if (isMoving) return;
 
-    rocketX += velocityX * 0.06 * delta;
-    rocketY -= velocityY * 0.06 * delta;
+      destination = event.latlng;
 
-    trail.push({
-      x: rocketX,
-      y: rocketY
+      if (destinationMarker) {
+
+        map.removeLayer(destinationMarker);
+
+      }
+
+      if (routeLine) {
+
+        map.removeLayer(routeLine);
+
+      }
+
+      destinationMarker = L.marker(destination)
+
+        .addTo(map)
+
+        .bindPopup("Место назначения");
+
+      routeLine = L.polyline(
+
+        [currentPosition, destination],
+
+        {
+
+          color: "#f59e0b",
+
+          weight: 3,
+
+          dashArray: "8, 8"
+
+        }
+
+      ).addTo(map);
+
+      status.textContent =
+
+        "Место выбрано: " +
+
+        formatCoordinates(destination) +
+
+        ". Можно начинать путешествие.";
+
+      startButton.disabled = false;
+
     });
 
-    if (trail.length > 150) {
-      trail.shift();
-    }
+    // Изменение скорости
 
-    draw();
+    speedInput.addEventListener("input", function() {
 
-    if (rocketY >= groundY - 15) {
-      rocketY = groundY - 15;
-      flying = false;
+      speedValue.textContent = speedInput.value;
 
-      launchButton.disabled = false;
-      status.textContent = "Полёт завершён!";
+    });
 
-      draw();
-      return;
-    }
+    // Остановка анимации
 
-    if (
-      rocketX > canvas.width - 30 ||
-      rocketY < 10
-    ) {
-      flying = false;
+    function stopAnimation() {
 
-      launchButton.disabled = false;
-      status.textContent = "Ракета вышла за пределы поля.";
+      if (animationId !== null) {
 
-      draw();
-      return;
-    }
+        cancelAnimationFrame(animationId);
 
-    requestAnimationFrame(animate);
-  }
+      }
 
-  requestAnimationFrame(animate);
+      animationId = null;
+
+      animationStart = null;
+
+      isMoving = false;
 
     }
 
-    draw();
+    // Начало путешествия
+
+    function startJourney() {
+
+      if (!destination || isMoving) {
+
+        return;
+
+      }
+
+      isMoving = true;
+
+      startButton.disabled = true;
+
+      const speed = Number(speedInput.value);
+
+      // Скорость влияет на продолжительность путешествия
+
+      animationDuration = 12000 / speed;
+
+      animationStart = null;
+
+      status.textContent = "Исследователь отправился в путь!";
+
+      function animate(timestamp) {
+
+        if (!isMoving) return;
+
+        if (animationStart === null) {
+
+          animationStart = timestamp;
+
+        }
+
+        const elapsed = timestamp - animationStart;
+
+        const progress = Math.min(
+
+          elapsed / animationDuration,
+
+          1
+
+        );
+
+        // Плавное движение между точками
+
+        const lat =
+
+          currentPosition.lat +
+
+          (destination.lat - currentPosition.lat) * progress;
+
+        const lng =
+
+          currentPosition.lng +
+
+          (destination.lng - currentPosition.lng) * progress;
+
+        const newPosition = L.latLng(lat, lng);
+
+        explorerMarker.setLatLng(newPosition);
+
+        if (routeLine) {
+
+          routeLine.setLatLngs([
+
+            currentPosition,
+
+            newPosition
+
+          ]);
+
+        }
+
+        if (progress < 1) {
+
+          animationId = requestAnimationFrame(animate);
+
+        } else {
+
+          finishJourney();
+
+        }
+
+      }
+
+      animationId = requestAnimationFrame(animate);
+
+    }
+
+    // Завершение путешествия
+
+    function finishJourney() {
+
+      stopAnimation();
+
+      currentPosition = destination;
+
+      explorerMarker.setLatLng(currentPosition);
+
+      if (routeLine) {
+
+        routeLine.setLatLngs([
+
+          startPosition,
+
+          currentPosition
+
+        ]);
+
+      }
+
+      status.textContent =
+
+        "Путешествие завершено! Координаты: " +
+
+        formatCoordinates(currentPosition);
+
+      startButton.disabled = false;
+
+    }
+
+    // Сброс игры
+
+    function resetGame() {
+
+      stopAnimation();
+
+      currentPosition = startPosition;
+
+      destination = null;
+
+      explorerMarker.setLatLng(startPosition);
+
+      if (destinationMarker) {
+
+        map.removeLayer(destinationMarker);
+
+        destinationMarker = null;
+
+      }
+
+      if (routeLine) {
+
+        map.removeLayer(routeLine);
+
+        routeLine = null;
+
+      }
+
+      map.setView(startPosition, 2);
+
+      startButton.disabled = false;
+
+      status.textContent =
+
+        "Нажми на карту, чтобы выбрать место назначения.";
+
+    }
+
+    startButton.addEventListener("click", startJourney);
+
+    resetButton.addEventListener("click", resetGame);
+
+    // Первоначальное состояние
+
+    startButton.disabled = true;
 
   </script>
 
